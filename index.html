@@ -471,7 +471,8 @@ function touch(){if(!elf.visible)return;feel();
 async function enterXR(){
   initAudio();$('note').textContent='Starting…';
   const opt=['local-floor','hand-tracking','plane-detection','mesh-detection'],init={requiredFeatures:['local-floor'],optionalFeatures:opt.slice(1)};
-  if($('deep').checked){init.optionalFeatures.push('depth-sensing');init.depthSensing={usagePreference:['gpu-optimized'],dataFormatPreference:[]}}
+  if(false&&$('deep').checked){ // live depth off: it hid the elf and his light on the Quest
+    init.optionalFeatures.push('depth-sensing');init.depthSensing={usagePreference:['gpu-optimized'],dataFormatPreference:[]}}
   try{const s=await navigator.xr.requestSession('immersive-ar',init);await renderer.xr.setSession(s);renderer.xr.setFoveation(.6);
     game.xr=true;game.on=true;game.found=0;xrT=0;asked=false;known.clear();real.clear();gifts.clear();solids=[];floors=[];W.ready=false;W.job=null;W.dirty=false;W.spots=[];
     mock.visible=false;scene.background=null;renderer.shadowMap.enabled=false;sun.castShadow=false;game.state='wait';elf.visible=perch.visible=shadowBlob.visible=bubble.visible=false;bubLeft=0;$('menu').hidden=true;hud();
@@ -530,7 +531,7 @@ buildMock();mock.solids=solids;
 $('go').onclick=playScreen;$('xr').onclick=enterXR;$('quit').onclick=toMenu;$('call').onclick=callOut;
 const arOK=await(navigator.xr?.isSessionSupported?.('immersive-ar').catch(()=>false)??false);
 noteText=arOK?'For the best hiding places, run Space Setup on your headset first so he knows where your furniture is.':'On a Meta Quest 3, open this page in the headset browser to play in your own room.';
-if(arOK){$('xr').hidden=$('deepL').hidden=false;$('go').classList.add('b');$('xr').classList.remove('b');$('xr').after($('go'))}
+if(arOK){$('xr').hidden=false;$('go').classList.add('b');$('xr').classList.remove('b');$('xr').after($('go'))}
 toMenu();renderer.setAnimationLoop(frame);
 window.elfGame={get SND(){return SND},J,pose,game,W,elf,head,tummy,tips,feel,poke,get solids(){return solids},look(y,p){yaw=y;pitch=p},setPose,say};
 </script>
