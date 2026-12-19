@@ -553,7 +553,7 @@ function frame(now,fr){
       if(game.state==='wait'&&xrT>.7)intro();
       // no room scan on this headset yet: offer to make one, then carry on with presents to hide behind
       if(!known.size&&xrT>3.5&&!asked){asked=true;try{s.initiateRoomCapture?.()?.catch?.(()=>{})}catch{}useRoom()}
-      if(W.dirty&&!W.job&&xrT>scanAt)startScan();const had=W.n;runScan(2.5);if(W.n!==had&&W.spots.filter(s=>s.hid>.2).length<8&&!gifts.children.length)dropGifts()}
+      if(W.dirty&&!W.job&&xrT>scanAt)startScan();const had=W.n;runScan(W.ready?2.5:7);if(W.n!==had&&W.spots.filter(s=>s.hid>.2).length<8&&!gifts.children.length)dropGifts()}
     touch()}
   else if(!game.xr){if(game.on){moveScreen(dt);const q=new THREE.Euler(pitch,yaw,0,'YXZ');head.d.set(0,0,-1).applyEuler(q);camera.quaternion.setFromEuler(q)}else{camera.rotation.set(pitch,yaw,0);head.d.set(0,0,-1)}camera.position.copy(head.p);
     mock.flames?.forEach((f,i)=>{f.scale.y=1+Math.sin(t*9+i*2)*.22;f.rotation.z=Math.sin(t*6+i)*.1});mock.fire.intensity=3.6+Math.sin(t*11)*.4+Math.sin(t*7.3)*.4;mock.star.rotation.y=t;
@@ -570,7 +570,7 @@ const arOK=await(navigator.xr?.isSessionSupported?.('immersive-ar').catch(()=>fa
 noteText=arOK?'For the best hiding places, run Space Setup on your headset first so he knows where your furniture is.':'On a Meta Quest 3, open this page in the headset browser to play in your own room.';
 if(arOK){$('xr').hidden=false;$('go').classList.add('b');$('xr').classList.remove('b');$('xr').after($('go'))}
 toMenu();renderer.setAnimationLoop(frame);
-window.elfGame={get SND(){return SND},J,pose,game,W,elf,head,tummy,tips,feel,poke,get solids(){return solids},look(y,p){yaw=y;pitch=p},setPose,say};
+window.elfGame={inside,walled,get room(){return{barriers:barriers.length,floors:floors.length,hull:hull&&hull.length,guard:guard&&guard.length,bounds,floorY,solids:solids.length,spots:W.spots.length,ready:W.ready,job:!!W.job,n:W.n,g:W.g&&[W.g.nx,W.g.nz,W.g.man.reduce((a,b)=>a+b,0),W.g.elf.reduce((a,b)=>a+b,0)],men:W.men&&W.men.length}},J,pose,game,W,elf,head,tummy,tips,feel,poke,get solids(){return solids},look(y,p){yaw=y;pitch=p},setPose,say};
 </script>
 </body>
 </html>
