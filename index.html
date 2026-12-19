@@ -247,7 +247,7 @@ let hull=null; // outline of the room from its walls (Space Setup); he never hid
 let guard=null; // the headset's own play-area boundary (the red and blue Guardian lines), pulled in 30 cm
 let home=null; // where you were standing when the game started
 const reach=()=>{const v=+(document.getElementById('range')||{}).value||2.6;return v};
-const inside=(x,z)=>(!home||Math.hypot(x-home.x,z-home.z)<reach())&&(!floors.length||floors.some(P=>inPoly(x,z,P)))&&(!hull||inPoly(x,z,hull))&&(!guard||inPoly(x,z,guard));
+const inside=(x,z)=>(!home||Math.hypot(x-home.x,z-home.z)<reach())&&(!floors.length||floors.some(P=>inPoly(x,z,P)))&&(!hull||inPoly(x,z,hull));
 function hullOf(pts){pts=pts.slice().sort((a,b)=>a.x-b.x||a.z-b.z);if(pts.length<3)return null;const cr=(o,a,b)=>(a.x-o.x)*(b.z-o.z)-(a.z-o.z)*(b.x-o.x),lo=[],up=[];
   for(const p of pts){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
   for(let i=pts.length-1;i>=0;i--){const p=pts[i];while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
@@ -396,7 +396,7 @@ function route(){ // from where he lands, find a floor path to somewhere out of 
   // straighten the zigzags a little
   for(let k=0;k<2;k++)for(let i=1;i<pts.length-1;i++)pts[i].lerp(pts[i-1].clone().add(pts[i+1]).multiplyScalar(.5),.6);
   return pts}
-function settle(){const s=game.spot=chooseSpot();elf.position.copy(s.p);{const h=cast(V(s.p.x,s.p.y+.5,s.p.z),DOWN,1.2);if(h&&nrm.y>.7&&Math.abs(h.point.y-s.p.y)<.45)elf.position.y=h.point.y}elf.position.y+=.002;elf.rotation.y=yawTo(s.p,s.stand);elf.visible=shadowBlob.visible=true;game.hide=0;game.hint=1.5;game.hn=0;
+function settle(){const s=game.spot=chooseSpot();elf.position.copy(s.p);{const h=cast(V(s.p.x,s.p.y+.9,s.p.z),DOWN,1.6);if(h&&nrm.y>.7&&Math.abs(h.point.y-s.p.y)<.6)elf.position.y=h.point.y}elf.position.y+=.002;elf.rotation.y=yawTo(s.p,s.stand);elf.visible=shadowBlob.visible=true;game.hide=0;game.hint=1.5;game.hn=0;
   game.base=s.low?pick(['stand','crouch']):'sit';setPose(game.base);Object.assign(pose,want);go('hide')}
 
 const DUR={giggle:1.9};
@@ -453,7 +453,7 @@ const HJ=['wrist','thumb-metacarpal','thumb-phalanx-proximal','thumb-phalanx-dis
 const handM=new THREE.InstancedMesh(new THREE.SphereGeometry(1,8,6),ghost,200);handM.renderOrder=-10;handM.frustumCulled=false;handM.count=0;scene.add(handM);const M4=new THREE.Matrix4();
 const known=new Map();let scanAt=0,xrT=0,asked=false;
 function ghostMesh(geo,label){geo.computeVertexNormals();const m=new THREE.Mesh(geo,ghost);m.renderOrder=-10;m.matrixAutoUpdate=false;m.userData.label=label||'';geo.computeBoundsTree();real.add(m);return m}
-const diag={t:0,feat:null,err:'',pts:-1,size:'',pose:-1};
+const DEBUG=/debug/.test(location.search);const diag={t:0,feat:null,err:'',pts:-1,size:'',pose:-1};
 const diagCv=document.createElement('canvas');diagCv.width=640;diagCv.height=300;const diagTex=new THREE.CanvasTexture(diagCv);
 const diagPanel=new THREE.Mesh(new THREE.PlaneGeometry(.48,.225),new THREE.MeshBasicMaterial({map:diagTex,transparent:true,depthTest:false}));diagPanel.position.set(0,-.3,-.7);diagPanel.rotation.x=-.35;diagPanel.renderOrder=999;diagPanel.visible=false;camera.add(diagPanel);
 const diagLine=new THREE.LineLoop(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x33ff66,depthTest:false,transparent:true}));diagLine.renderOrder=998;diagLine.visible=false;scene.add(diagLine);
@@ -465,16 +465,15 @@ function diagShow(){const g=diagCv.getContext('2d');g.clearRect(0,0,640,300);g.f
     diag.size?'size: '+diag.size+'  (green line on floor)':diag.pts===0?'browser sent an empty boundary':'',
     diag.pose===0?'could not place the boundary':''];
   L.filter(Boolean).forEach((t,i)=>{g.fillStyle=i===0&&ok===false||/fail|empty|NO|could not/.test(t)?'#ffb0a0':'#d8f5e0';g.fillText(t,28,100+i*44)});
-  diagTex.needsUpdate=true;diagPanel.visible=game.xr&&diag.t<15}
+  diagTex.needsUpdate=true;diagPanel.visible=DEBUG&&game.xr&&diag.t<15}
 function readGuard(frame,ref){ // Guardian boundary, in the game's floor space
   const b=game.bref;const n=b&&b.boundsGeometry?b.boundsGeometry.length:-1;if(n!==diag.pts){diag.pts=n;diagShow()}
   if(!b||!b.boundsGeometry||b.boundsGeometry.length<3)return;const ps=frame.getPose(b,ref);if(!ps){if(diag.pose!==0){diag.pose=0;diagShow()}return}diag.pose=1;M4.fromArray(ps.transform.matrix);
   const P=[...b.boundsGeometry].map(q=>V(q.x,0,q.z).applyMatrix4(M4)),c=P.reduce((a,p)=>a.add(p),V()).divideScalar(P.length);
   {const xs=P.map(p=>p.x),zs=P.map(p=>p.z),sz=(Math.max(...xs)-Math.min(...xs)).toFixed(1)+' x '+(Math.max(...zs)-Math.min(...zs)).toFixed(1)+' m';if(sz!==diag.size){diag.size=sz;diagShow();
-    diagLine.geometry.dispose();diagLine.geometry=new THREE.BufferGeometry().setFromPoints(P.map(p=>p.clone().setY(floorY+.015)));diagLine.visible=true}}
+    diagLine.geometry.dispose();diagLine.geometry=new THREE.BufferGeometry().setFromPoints(P.map(p=>p.clone().setY(floorY+.015)));diagLine.visible=DEBUG}}
   const g=P.map(p=>{const d=p.clone().sub(c),l=Math.hypot(d.x,d.z);return l>.5?p.clone().sub(d.setY(0).multiplyScalar(Math.min(.3,l*.3)/l)):p.clone()});
-  const moved=!guard||guard.length!==g.length||g.some((p,i)=>p.distanceTo(guard[i])>.15);if(!moved)return;if(!guard)console.log('guardian boundary',g.length);guard=g;useRoom();
-  if(['hide','spotted'].includes(game.state)&&!inside(elf.position.x,elf.position.z))vanish(true)} // he was outside it: hide again inside
+  const moved=!guard||guard.length!==g.length||g.some((p,i)=>p.distanceTo(guard[i])>.15);if(!moved)return;guard=g} // he was outside it: hide again inside
 function readRoom(frame,ref){readGuard(frame,ref);diag.t=xrT;if(diagPanel.visible&&xrT>15)diagPanel.visible=false;if(diagLine.visible&&xrT>30)diagLine.visible=false;
   let changed=false;const live=new Set();
   const sync=(set,make,space)=>{if(!set)return;set.forEach(o=>{live.add(o);let e=known.get(o);if(!e||e.at!==o.lastChangedTime){if(e){real.remove(e.m);e.m.geometry.dispose()}const m=make(o);if(!m)return;e={m,at:o.lastChangedTime};known.set(o,e);changed=true}
@@ -486,8 +485,8 @@ function readRoom(frame,ref){readGuard(frame,ref);diag.t=xrT;if(diagPanel.visibl
   if(changed)useRoom()}
 function measureFloor(){ // the real floor: the commonest low, level surface under and around you in the room scan
   if(!solids.length)return null;for(const m of solids)m.updateMatrixWorld(true);const o=V(),hs=[];
-  for(let i=0;i<120;i++){const a=i*2.39996,r=Math.sqrt(i/120)*2.2;o.set(head.p.x+Math.cos(a)*r,head.p.y+.3,head.p.z+Math.sin(a)*r);
-    const h=cast(o,DOWN,4);if(h&&nrm.y>.9&&h.point.y<head.p.y-.9)hs.push(h.point.y)}
+  for(let i=0;i<120;i++){const a=i*2.39996,r=Math.sqrt(i/120)*2.2;const top=Math.max(head.p.y,1.5)+.3;o.set(head.p.x+Math.cos(a)*r,top,head.p.z+Math.sin(a)*r);
+    const h=cast(o,DOWN,5);if(h&&nrm.y>.9&&h.point.y<top-1.2)hs.push(h.point.y)}
   if(hs.length<12)return null;hs.sort((a,b)=>a-b);const lo=hs[0];
   let best=null,bn=0;for(const y of hs){if(y>lo+.6)break;const n=hs.filter(z=>Math.abs(z-y)<.025).length;if(n>bn){bn=n;best=y}}
   return bn>=6?hs.filter(z=>Math.abs(z-best)<.025).reduce((a,b)=>a+b,0)/hs.filter(z=>Math.abs(z-best)<.025).length:null}
@@ -513,7 +512,7 @@ function useRoom(){
   const p=head.p;let b={x0:p.x-2,x1:p.x+2,z0:p.z-2,z1:p.z+2};
   if(floors.length||hull){const A=floors.length?floors.flat():hull;b={x0:Math.max(p.x-6,Math.min(...A.map(q=>q.x))),x1:Math.min(p.x+6,Math.max(...A.map(q=>q.x))),z0:Math.max(p.z-6,Math.min(...A.map(q=>q.z))),z1:Math.min(p.z+6,Math.max(...A.map(q=>q.z)))}}
   if(b.x1-b.x0<.5||b.z1-b.z0<.5)b={x0:p.x-2,x1:p.x+2,z0:p.z-2,z1:p.z+2},floors=[];
-  if(guard){b={x0:Math.max(b.x0,Math.min(...guard.map(q=>q.x))),x1:Math.min(b.x1,Math.max(...guard.map(q=>q.x))),z0:Math.max(b.z0,Math.min(...guard.map(q=>q.z))),z1:Math.min(b.z1,Math.max(...guard.map(q=>q.z)))};
+  if(false&&guard){b={x0:Math.max(b.x0,Math.min(...guard.map(q=>q.x))),x1:Math.min(b.x1,Math.max(...guard.map(q=>q.x))),z0:Math.max(b.z0,Math.min(...guard.map(q=>q.z))),z1:Math.min(b.z1,Math.max(...guard.map(q=>q.z)))};
     if(b.x1-b.x0<.5||b.z1-b.z0<.5){const A=guard;b={x0:Math.min(...A.map(q=>q.x)),x1:Math.max(...A.map(q=>q.x)),z0:Math.min(...A.map(q=>q.z)),z1:Math.max(...A.map(q=>q.z))}}}
   bounds=b;for(const g of gifts.children)solids.push(g.children[0]);W.dirty=true;scanAt=xrT+(W.ready?1.5:.6)}
 function readHands(frame,ref,session){
@@ -579,7 +578,7 @@ function frame(now,fr){
   const t=now/1000,dt=Math.min(.05,Math.max(.001,t-last));last=t;
   if(game.xr&&fr){xrT+=dt;const ref=renderer.xr.getReferenceSpace(),s=fr.session,vp=ref&&fr.getViewerPose(ref);
     if(vp){const p=vp.transform.position,m=vp.transform.matrix;head.p.set(p.x,p.y,p.z);head.d.set(-m[8],-m[9],-m[10]);
-      game.k=(game.k||0)+1;if(game.k%20===0)readRoom(fr,ref);readHands(fr,ref,s);
+      game.k=(game.k||0)+1;if(game.k%20===0){readRoom(fr,ref);if(!home&&head.p.y>.8&&known.size)useRoom()}readHands(fr,ref,s);
       if(game.state==='wait'&&xrT>.7)intro();
       // no room scan on this headset yet: offer to make one, then carry on with presents to hide behind
       if(!known.size&&xrT>3.5&&!asked){asked=true;try{s.initiateRoomCapture?.()?.catch?.(()=>{})}catch{}useRoom()}
