@@ -236,6 +236,9 @@ let solids=[], floors=[], floorY=0, bounds=null;           // bounds: {x0,x1,z0,
 const W={ready:false,job:null,spots:[],n:0}, CELL=.16;
 const ray=new THREE.Raycaster();ray.firstHitOnly=true;const nrm=V();
 function cast(o,d,far){ray.set(o,d);ray.near=0;ray.far=far;const h=ray.intersectObjects(solids,false)[0];if(!h)return null;nrm.copy(h.face.normal).transformDirection(h.object.matrixWorld);return h}
+let barriers=[]; // flat walls, windows and doors from Space Setup: he is never put on the far side of one
+const ray2=new THREE.Raycaster();ray2.firstHitOnly=true;
+const walled=(a,b)=>{if(!barriers.length)return false;const d=V().subVectors(b,a),l=d.length();if(l<1e-4)return false;ray2.set(a,d.divideScalar(l));ray2.near=0;ray2.far=l;return ray2.intersectObjects(barriers,false).length>0};
 const sees=(a,b)=>{const d=tmp.copy(b).sub(a),l=d.length();return !cast(a,d.divideScalar(l).clone(),l-.03)};
 const inPoly=(x,z,P)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a.z>z)!==(b.z>z)&&x<(b.x-a.x)*(z-a.z)/(b.z-a.z)+a.x)c=!c}return c};
 let hull=null; // outline of the room from its walls (Space Setup); he never hides outside it
@@ -260,7 +263,7 @@ function* scanRoom(){
     h=cast(o.set(p.x,floorY+1.85,p.z),DOWN,2.2); G.man[c]=(!h||h.point.y<floorY+.09)&&G.elf[c]?1:0; yield}
   // keep only the floor you can actually walk to from where you are (not the far side of a wall)
   let men=[],near=-1,nd=1;for(let c=0;c<N;c++)if(G.man[c]){men.push(c);const p=cellPos(c,G),d=Math.hypot(p.x-head.p.x,p.z-head.p.z);if(d<nd){nd=d;near=c}}
-  if(near>=0){const seen=new Uint8Array(N),q=[near];seen[near]=1;for(let i=0;i<q.length;i++){const c=q[i],x=c%G.nx,z=Math.floor(c/G.nx);for(const[dx,dz]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Z=z+dz,n=Z*G.nx+X;if(X<0||Z<0||X>=G.nx||Z>=G.nz||seen[n]||!G.man[n])continue;if(cast(cellPos(c,G).setY(floorY+1.1),V(dx,0,dz),CELL)||cast(cellPos(c,G).setY(floorY+.5),V(dx,0,dz),CELL))continue;seen[n]=1;q.push(n)}yield}
+  if(near>=0){const seen=new Uint8Array(N),q=[near];seen[near]=1;for(let i=0;i<q.length;i++){const c=q[i],x=c%G.nx,z=Math.floor(c/G.nx);for(const[dx,dz]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Z=z+dz,n=Z*G.nx+X;if(X<0||Z<0||X>=G.nx||Z>=G.nz||seen[n]||!G.man[n])continue;if(walled(cellPos(c,G).setY(floorY+1.1),cellPos(n,G).setY(floorY+1.1))||cast(cellPos(c,G).setY(floorY+1.1),V(dx,0,dz),CELL)||cast(cellPos(c,G).setY(floorY+.5),V(dx,0,dz),CELL))continue;seen[n]=1;q.push(n)}yield}
     if(q.length>12){men=q;G.man=seen}}
   // 2. look for places to hide
   let plain=0;const order=[...Array(N).keys()].sort(()=>rnd(-1,1));
@@ -270,6 +273,7 @@ function* scanRoom(){
     for(const y of found){const s=testSpot(V(q.x,y,q.z),G,men);if(s&&(!s.low||s.hid>.2||plain++<15))spots.push(s);yield}
   }
   W.g=G;W.men=men;W.spots=spots;W.ready=spots.length>0;W.n++;
+  if(['hide','spotted'].includes(game.state)&&(!inside(elf.position.x,elf.position.z)||walled(V(head.p.x,elf.position.y+.15,head.p.z),elf.position.clone().setY(elf.position.y+.15))&&!men.some(c=>{const q=cellPos(c,G);return Math.hypot(q.x-elf.position.x,q.z-elf.position.z)<.7})))vanish(true);
 }
 function testSpot(p,G,men){
   const o=V(),low=p.y<floorY+.05; if(cast(o.copy(p).setY(p.y+.03),UP,.33))return null;
@@ -279,7 +283,7 @@ function testSpot(p,G,men){
   const tum=p.clone().setY(p.y+.1);let best=null,bd=9;
   for(const r of[.42,.62])for(let i=0;i<10;i++){const a=i*Math.PI/5,x=p.x+Math.cos(a)*r,z=p.z+Math.sin(a)*r,i2=Math.floor((x-G.x0)/CELL),k=Math.floor((z-G.z0)/CELL);
     if(i2<0||k<0||i2>=G.nx||k>=G.nz||!G.man[k*G.nx+i2])continue; const eye=V(x,floorY+(low?.95:1.3),z),hand=V(p.x+(x-p.x)*.8,Math.max(p.y+.2,floorY+.3),p.z+(z-p.z)*.8);
-    if(r+rnd(.1)<bd&&sees(eye,tum)&&sees(hand,tum)){bd=r;best=V(x,floorY,z)}}
+    if(r+rnd(.1)<bd&&sees(eye,tum)&&sees(hand,tum)&&!walled(eye,tum)&&!walled(V(x,p.y+.1,z),tum)){bd=r;best=V(x,floorY,z)}}
   if(!best)return null;
   let hid=0;const n=14;for(let i=0;i<n;i++){const m=cellPos(pick(men),G);m.y=floorY+1.55;if(!sees(m,V(p.x,p.y+.2,p.z)))hid++}
   return{p,stand:best,low,hid:hid/n};
@@ -453,9 +457,10 @@ function useRoom(){
   const all=[...known.values()].map(e=>e.m),glob=all.filter(m=>m.userData.global);solids=[];floors=[];let fy=[];
   if(all.length&&game.blind){gifts.clear();game.blind=false}else if(!all.length)game.blind=true;   // a real scan replaces the stand-in presents
   
-  const wallPts=[];hull=null;
+  const wallPts=[];hull=null;barriers=[];
   for(const m of all){const L=m.userData.label;let use;
     if(m.userData.plane&&!m.userData.flat&&/wall/i.test(L))for(const q of m.userData.plane)wallPts.push(q.clone().applyMatrix4(m.matrix));
+    if(m.userData.plane&&!m.userData.flat){m.updateMatrixWorld(true);barriers.push(m)}
     if(m.userData.plane){use=m.userData.flat||!glob.length;if(/floor/i.test(L)){floors.push(m.userData.plane.map(p=>p.clone().applyMatrix4(m.matrix)));fy.push(m.matrix.elements[13])}
       if(/door|window|wall art|opening/i.test(L))use=false}
     else use=glob.length?!!m.userData.global:!/wall|floor|ceiling|door|window/i.test(L);
