@@ -392,7 +392,7 @@ function route(){ // from where he lands, find a floor path to somewhere out of 
   // straighten the zigzags a little
   for(let k=0;k<2;k++)for(let i=1;i<pts.length-1;i++)pts[i].lerp(pts[i-1].clone().add(pts[i+1]).multiplyScalar(.5),.6);
   return pts}
-function settle(){const s=game.spot=chooseSpot();elf.position.copy(s.p);elf.position.y+=.002;elf.rotation.y=yawTo(s.p,s.stand);elf.visible=shadowBlob.visible=true;game.hide=0;game.hint=1.5;game.hn=0;
+function settle(){const s=game.spot=chooseSpot();elf.position.copy(s.p);{const h=cast(V(s.p.x,s.p.y+.5,s.p.z),DOWN,1.2);if(h&&nrm.y>.7&&Math.abs(h.point.y-s.p.y)<.45)elf.position.y=h.point.y}elf.position.y+=.002;elf.rotation.y=yawTo(s.p,s.stand);elf.visible=shadowBlob.visible=true;game.hide=0;game.hint=1.5;game.hn=0;
   game.base=s.low?pick(['stand','crouch']):'sit';setPose(game.base);Object.assign(pose,want);go('hide')}
 
 const DUR={giggle:1.9};
@@ -464,6 +464,13 @@ function readRoom(frame,ref){readGuard(frame,ref);
     g.setIndex(tri.flatMap(([a,b,c])=>{const u=P[a],v=P[b],w=P[c];return (v.z-u.z)*(w.x-u.x)-(v.x-u.x)*(w.z-u.z)>0?[a,b,c]:[a,c,b]}));const m=ghostMesh(g,o.semanticLabel);m.userData.plane=P.map(p=>V(p.x,0,p.z));m.userData.flat=/hor/i.test(o.orientation||'');return m},'planeSpace');
   for(const[o,e]of known)if(!live.has(o)){real.remove(e.m);known.delete(o);changed=true}
   if(changed)useRoom()}
+function measureFloor(){ // the real floor: the commonest low, level surface under and around you in the room scan
+  if(!solids.length)return null;for(const m of solids)m.updateMatrixWorld(true);const o=V(),hs=[];
+  for(let i=0;i<120;i++){const a=i*2.39996,r=Math.sqrt(i/120)*2.2;o.set(head.p.x+Math.cos(a)*r,head.p.y+.3,head.p.z+Math.sin(a)*r);
+    const h=cast(o,DOWN,4);if(h&&nrm.y>.9&&h.point.y<head.p.y-.9)hs.push(h.point.y)}
+  if(hs.length<12)return null;hs.sort((a,b)=>a-b);const lo=hs[0];
+  let best=null,bn=0;for(const y of hs){if(y>lo+.6)break;const n=hs.filter(z=>Math.abs(z-y)<.025).length;if(n>bn){bn=n;best=y}}
+  return bn>=6?hs.filter(z=>Math.abs(z-best)<.025).reduce((a,b)=>a+b,0)/hs.filter(z=>Math.abs(z-best)<.025).length:null}
 function useRoom(){
   const all=[...known.values()].map(e=>e.m),glob=all.filter(m=>m.userData.global);solids=[];floors=[];let fy=[];
   if(all.length&&game.blind){gifts.clear();game.blind=false}else if(!all.length)game.blind=true;   // a real scan replaces the stand-in presents
@@ -481,6 +488,7 @@ function useRoom(){
   if(hull&&!inPoly(head.p.x,head.p.z,hull))hull=null; // if you are standing outside it the outline is wrong, so do not use it
   // the floor he is on: the one nearest the headset's own floor level
   floorY=fy.length?fy.sort((a,b)=>Math.abs(a)-Math.abs(b))[0]:0;
+  const mf=measureFloor();game.floorFrom=mf==null?'plane':'scan';if(mf!=null)floorY=mf;
   const p=head.p;let b={x0:p.x-2,x1:p.x+2,z0:p.z-2,z1:p.z+2};
   if(floors.length||hull){const A=floors.length?floors.flat():hull;b={x0:Math.max(p.x-6,Math.min(...A.map(q=>q.x))),x1:Math.min(p.x+6,Math.max(...A.map(q=>q.x))),z0:Math.max(p.z-6,Math.min(...A.map(q=>q.z))),z1:Math.min(p.z+6,Math.max(...A.map(q=>q.z)))}}
   if(b.x1-b.x0<.5||b.z1-b.z0<.5)b={x0:p.x-2,x1:p.x+2,z0:p.z-2,z1:p.z+2},floors=[];
@@ -570,7 +578,7 @@ const arOK=await(navigator.xr?.isSessionSupported?.('immersive-ar').catch(()=>fa
 noteText=arOK?'For the best hiding places, run Space Setup on your headset first so he knows where your furniture is.':'On a Meta Quest 3, open this page in the headset browser to play in your own room.';
 if(arOK){$('xr').hidden=false;$('go').classList.add('b');$('xr').classList.remove('b');$('xr').after($('go'))}
 toMenu();renderer.setAnimationLoop(frame);
-window.elfGame={inside,walled,get room(){return{barriers:barriers.length,floors:floors.length,hull:hull&&hull.length,guard:guard&&guard.length,bounds,floorY,solids:solids.length,spots:W.spots.length,ready:W.ready,job:!!W.job,n:W.n,g:W.g&&[W.g.nx,W.g.nz,W.g.man.reduce((a,b)=>a+b,0),W.g.elf.reduce((a,b)=>a+b,0)],men:W.men&&W.men.length}},J,pose,game,W,elf,head,tummy,tips,feel,poke,get solids(){return solids},look(y,p){yaw=y;pitch=p},setPose,say};
+window.elfGame={inside,walled,get room(){return{floorFrom:game.floorFrom,barriers:barriers.length,floors:floors.length,hull:hull&&hull.length,guard:guard&&guard.length,bounds,floorY,solids:solids.length,spots:W.spots.length,ready:W.ready,job:!!W.job,n:W.n,g:W.g&&[W.g.nx,W.g.nz,W.g.man.reduce((a,b)=>a+b,0),W.g.elf.reduce((a,b)=>a+b,0)],men:W.men&&W.men.length}},J,pose,game,W,elf,head,tummy,tips,feel,poke,get solids(){return solids},look(y,p){yaw=y;pitch=p},setPose,say};
 </script>
 </body>
 </html>
