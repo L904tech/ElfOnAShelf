@@ -39,6 +39,8 @@ input{width:22px;height:22px;flex:none;accent-color:var(--teal)}
   <p>He's hiding somewhere in the room. Find him, poke him in the tummy, and he'll giggle and scamper off to hide again.</p>
   <p>Can't find him? Listen for his bell. In the headset, pull a trigger or pinch your finger and thumb together: he'll call out to you and a shaft of light will show you where he is.</p>
   <div><button id="go">Play on this screen</button><button id="xr" class="b" hidden>Enter mixed reality</button></div>
+  <label id="rangeL">How far can he go?
+    <select id="range" style="font:inherit;padding:6px 10px;border-radius:10px"><option value="1.8">Close by (2 m)</option><option value="2.6" selected>Medium (2.5 m)</option><option value="3.5">Far (3.5 m)</option><option value="99">The whole room</option></select></label>
   <label id="deepL" hidden><input type="checkbox" id="deep"> Live depth: also hides him behind things your room scan missed (experimental)</label>
   <p id="note">Loading the elf…</p>
 </div>
@@ -243,7 +245,9 @@ const sees=(a,b)=>{const d=tmp.copy(b).sub(a),l=d.length();return !cast(a,d.divi
 const inPoly=(x,z,P)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a.z>z)!==(b.z>z)&&x<(b.x-a.x)*(z-a.z)/(b.z-a.z)+a.x)c=!c}return c};
 let hull=null; // outline of the room from its walls (Space Setup); he never hides outside it
 let guard=null; // the headset's own play-area boundary (the red and blue Guardian lines), pulled in 30 cm
-const inside=(x,z)=>(!floors.length||floors.some(P=>inPoly(x,z,P)))&&(!hull||inPoly(x,z,hull))&&(!guard||inPoly(x,z,guard));
+let home=null; // where you were standing when the game started
+const reach=()=>{const v=+(document.getElementById('range')||{}).value||2.6;return v};
+const inside=(x,z)=>(!home||Math.hypot(x-home.x,z-home.z)<reach())&&(!floors.length||floors.some(P=>inPoly(x,z,P)))&&(!hull||inPoly(x,z,hull))&&(!guard||inPoly(x,z,guard));
 function hullOf(pts){pts=pts.slice().sort((a,b)=>a.x-b.x||a.z-b.z);if(pts.length<3)return null;const cr=(o,a,b)=>(a.x-o.x)*(b.z-o.z)-(a.z-o.z)*(b.x-o.x),lo=[],up=[];
   for(const p of pts){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
   for(let i=pts.length-1;i>=0;i--){const p=pts[i];while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
@@ -453,7 +457,7 @@ function readGuard(frame,ref){ // Guardian boundary, in the game's floor space
   const b=game.bref;if(!b||!b.boundsGeometry||b.boundsGeometry.length<3)return;const ps=frame.getPose(b,ref);if(!ps)return;M4.fromArray(ps.transform.matrix);
   const P=[...b.boundsGeometry].map(q=>V(q.x,0,q.z).applyMatrix4(M4)),c=P.reduce((a,p)=>a.add(p),V()).divideScalar(P.length);
   const g=P.map(p=>{const d=p.clone().sub(c),l=Math.hypot(d.x,d.z);return l>.5?p.clone().sub(d.setY(0).multiplyScalar(Math.min(.3,l*.3)/l)):p.clone()});
-  const moved=!guard||guard.length!==g.length||g.some((p,i)=>p.distanceTo(guard[i])>.15);if(!moved)return;guard=g;useRoom();
+  const moved=!guard||guard.length!==g.length||g.some((p,i)=>p.distanceTo(guard[i])>.15);if(!moved)return;if(!guard)console.log('guardian boundary',g.length);guard=g;useRoom();
   if(['hide','spotted'].includes(game.state)&&!inside(elf.position.x,elf.position.z))vanish(true)} // he was outside it: hide again inside
 function readRoom(frame,ref){readGuard(frame,ref);
   let changed=false;const live=new Set();
@@ -472,6 +476,7 @@ function measureFloor(){ // the real floor: the commonest low, level surface und
   let best=null,bn=0;for(const y of hs){if(y>lo+.6)break;const n=hs.filter(z=>Math.abs(z-y)<.025).length;if(n>bn){bn=n;best=y}}
   return bn>=6?hs.filter(z=>Math.abs(z-best)<.025).reduce((a,b)=>a+b,0)/hs.filter(z=>Math.abs(z-best)<.025).length:null}
 function useRoom(){
+  if(!home&&game.xr&&head.p.lengthSq()>.01)home=head.p.clone();
   const all=[...known.values()].map(e=>e.m),glob=all.filter(m=>m.userData.global);solids=[];floors=[];let fy=[];
   if(all.length&&game.blind){gifts.clear();game.blind=false}else if(!all.length)game.blind=true;   // a real scan replaces the stand-in presents
   
@@ -518,7 +523,7 @@ async function enterXR(){
   if(false&&$('deep').checked){ // live depth off: it hid the elf and his light on the Quest
     init.optionalFeatures.push('depth-sensing');init.depthSensing={usagePreference:['gpu-optimized'],dataFormatPreference:[]}}
   try{const s=await navigator.xr.requestSession('immersive-ar',init);await renderer.xr.setSession(s);renderer.xr.setFoveation(.6);
-    guard=null;game.bref=null;try{game.bref=await s.requestReferenceSpace('bounded-floor')}catch(e){}
+    guard=null;home=null;game.bref=null;try{game.bref=await s.requestReferenceSpace('bounded-floor')}catch(e){}
     game.xr=true;game.on=true;game.found=0;xrT=0;asked=false;known.clear();real.clear();gifts.clear();solids=[];floors=[];W.ready=false;W.job=null;W.dirty=false;W.spots=[];
     mock.visible=false;scene.background=null;renderer.shadowMap.enabled=false;sun.castShadow=false;game.state='wait';elf.visible=perch.visible=shadowBlob.visible=bubble.visible=false;bubLeft=0;$('menu').hidden=true;hud();
     renderer.xr.getReferenceSpace()?.addEventListener?.('reset',()=>{for(const e of known.values())e.set=0;W.dirty=true;scanAt=xrT+.5});
@@ -573,12 +578,13 @@ function frame(now,fr){
   placeAudio();renderer.render(scene,camera)}
 
 buildMock();mock.solids=solids;
+try{if(localStorage.elfRange)$('range').value=localStorage.elfRange}catch{}$('range').onchange=()=>{try{localStorage.elfRange=$('range').value}catch{}};
 $('go').onclick=playScreen;$('xr').onclick=enterXR;$('quit').onclick=toMenu;$('call').onclick=callOut;
 const arOK=await(navigator.xr?.isSessionSupported?.('immersive-ar').catch(()=>false)??false);
 noteText=arOK?'For the best hiding places, run Space Setup on your headset first so he knows where your furniture is.':'On a Meta Quest 3, open this page in the headset browser to play in your own room.';
 if(arOK){$('xr').hidden=false;$('go').classList.add('b');$('xr').classList.remove('b');$('xr').after($('go'))}
 toMenu();renderer.setAnimationLoop(frame);
-window.elfGame={inside,walled,get room(){return{floorFrom:game.floorFrom,barriers:barriers.length,floors:floors.length,hull:hull&&hull.length,guard:guard&&guard.length,bounds,floorY,solids:solids.length,spots:W.spots.length,ready:W.ready,job:!!W.job,n:W.n,g:W.g&&[W.g.nx,W.g.nz,W.g.man.reduce((a,b)=>a+b,0),W.g.elf.reduce((a,b)=>a+b,0)],men:W.men&&W.men.length}},J,pose,game,W,elf,head,tummy,tips,feel,poke,get solids(){return solids},look(y,p){yaw=y;pitch=p},setPose,say};
+window.elfGame={inside,walled,get room(){return{home:home&&[+home.x.toFixed(2),+home.z.toFixed(2)],reach:reach(),floorFrom:game.floorFrom,barriers:barriers.length,floors:floors.length,hull:hull&&hull.length,guard:guard&&guard.length,bounds,floorY,solids:solids.length,spots:W.spots.length,ready:W.ready,job:!!W.job,n:W.n,g:W.g&&[W.g.nx,W.g.nz,W.g.man.reduce((a,b)=>a+b,0),W.g.elf.reduce((a,b)=>a+b,0)],men:W.men&&W.men.length}},J,pose,game,W,elf,head,tummy,tips,feel,poke,get solids(){return solids},look(y,p){yaw=y;pitch=p},setPose,say};
 </script>
 </body>
 </html>
