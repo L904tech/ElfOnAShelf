@@ -239,7 +239,8 @@ function cast(o,d,far){ray.set(o,d);ray.near=0;ray.far=far;const h=ray.intersect
 const sees=(a,b)=>{const d=tmp.copy(b).sub(a),l=d.length();return !cast(a,d.divideScalar(l).clone(),l-.03)};
 const inPoly=(x,z,P)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a.z>z)!==(b.z>z)&&x<(b.x-a.x)*(z-a.z)/(b.z-a.z)+a.x)c=!c}return c};
 let hull=null; // outline of the room from its walls (Space Setup); he never hides outside it
-const inside=(x,z)=>(!floors.length||floors.some(P=>inPoly(x,z,P)))&&(!hull||inPoly(x,z,hull));
+let guard=null; // the headset's own play-area boundary (the red and blue Guardian lines), pulled in 30 cm
+const inside=(x,z)=>(!floors.length||floors.some(P=>inPoly(x,z,P)))&&(!hull||inPoly(x,z,hull))&&(!guard||inPoly(x,z,guard));
 function hullOf(pts){pts=pts.slice().sort((a,b)=>a.x-b.x||a.z-b.z);if(pts.length<3)return null;const cr=(o,a,b)=>(a.x-o.x)*(b.z-o.z)-(a.z-o.z)*(b.x-o.x),lo=[],up=[];
   for(const p of pts){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
   for(let i=pts.length-1;i>=0;i--){const p=pts[i];while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
@@ -433,7 +434,13 @@ const HJ=['wrist','thumb-metacarpal','thumb-phalanx-proximal','thumb-phalanx-dis
 const handM=new THREE.InstancedMesh(new THREE.SphereGeometry(1,8,6),ghost,200);handM.renderOrder=-10;handM.frustumCulled=false;handM.count=0;scene.add(handM);const M4=new THREE.Matrix4();
 const known=new Map();let scanAt=0,xrT=0,asked=false;
 function ghostMesh(geo,label){geo.computeVertexNormals();const m=new THREE.Mesh(geo,ghost);m.renderOrder=-10;m.matrixAutoUpdate=false;m.userData.label=label||'';geo.computeBoundsTree();real.add(m);return m}
-function readRoom(frame,ref){
+function readGuard(frame,ref){ // Guardian boundary, in the game's floor space
+  const b=game.bref;if(!b||!b.boundsGeometry||b.boundsGeometry.length<3)return;const ps=frame.getPose(b,ref);if(!ps)return;M4.fromArray(ps.transform.matrix);
+  const P=[...b.boundsGeometry].map(q=>V(q.x,0,q.z).applyMatrix4(M4)),c=P.reduce((a,p)=>a.add(p),V()).divideScalar(P.length);
+  const g=P.map(p=>{const d=p.clone().sub(c),l=Math.hypot(d.x,d.z);return l>.5?p.clone().sub(d.setY(0).multiplyScalar(Math.min(.3,l*.3)/l)):p.clone()});
+  const moved=!guard||guard.length!==g.length||g.some((p,i)=>p.distanceTo(guard[i])>.05);if(!moved)return;guard=g;useRoom();
+  if(['hide','spotted'].includes(game.state)&&!inside(elf.position.x,elf.position.z))vanish(true)} // he was outside it: hide again inside
+function readRoom(frame,ref){readGuard(frame,ref);
   let changed=false;const live=new Set();
   const sync=(set,make,space)=>{if(!set)return;set.forEach(o=>{live.add(o);let e=known.get(o);if(!e||e.at!==o.lastChangedTime){if(e){real.remove(e.m);e.m.geometry.dispose()}const m=make(o);if(!m)return;e={m,at:o.lastChangedTime};known.set(o,e);changed=true}
     const ps=frame.getPose(o[space],ref);if(ps){M4.fromArray(ps.transform.matrix);for(let i=0;i<16;i++)if(Math.abs(M4.elements[i]-e.m.matrix.elements[i])>.02){changed=true;break}if(changed||!e.set){e.m.matrix.copy(M4);e.m.updateMatrixWorld(true);e.set=1}}})};
@@ -461,6 +468,8 @@ function useRoom(){
   const p=head.p;let b={x0:p.x-2,x1:p.x+2,z0:p.z-2,z1:p.z+2};
   if(floors.length||hull){const A=floors.length?floors.flat():hull;b={x0:Math.max(p.x-6,Math.min(...A.map(q=>q.x))),x1:Math.min(p.x+6,Math.max(...A.map(q=>q.x))),z0:Math.max(p.z-6,Math.min(...A.map(q=>q.z))),z1:Math.min(p.z+6,Math.max(...A.map(q=>q.z)))}}
   if(b.x1-b.x0<.5||b.z1-b.z0<.5)b={x0:p.x-2,x1:p.x+2,z0:p.z-2,z1:p.z+2},floors=[];
+  if(guard){b={x0:Math.max(b.x0,Math.min(...guard.map(q=>q.x))),x1:Math.min(b.x1,Math.max(...guard.map(q=>q.x))),z0:Math.max(b.z0,Math.min(...guard.map(q=>q.z))),z1:Math.min(b.z1,Math.max(...guard.map(q=>q.z)))};
+    if(b.x1-b.x0<.5||b.z1-b.z0<.5){const A=guard;b={x0:Math.min(...A.map(q=>q.x)),x1:Math.max(...A.map(q=>q.x)),z0:Math.min(...A.map(q=>q.z)),z1:Math.max(...A.map(q=>q.z))}}}
   bounds=b;for(const g of gifts.children)solids.push(g.children[0]);W.job=null;W.dirty=true;scanAt=xrT+.6}
 function readHands(frame,ref,session){
   let n=0;for(const k of tips){k.seen=false}
@@ -481,10 +490,11 @@ function touch(){if(!elf.visible)return;feel();
 
 async function enterXR(){
   initAudio();$('note').textContent='Starting…';
-  const opt=['local-floor','hand-tracking','plane-detection','mesh-detection'],init={requiredFeatures:['local-floor'],optionalFeatures:opt.slice(1)};
+  const opt=['local-floor','bounded-floor','hand-tracking','plane-detection','mesh-detection'],init={requiredFeatures:['local-floor'],optionalFeatures:opt.slice(1)};
   if(false&&$('deep').checked){ // live depth off: it hid the elf and his light on the Quest
     init.optionalFeatures.push('depth-sensing');init.depthSensing={usagePreference:['gpu-optimized'],dataFormatPreference:[]}}
   try{const s=await navigator.xr.requestSession('immersive-ar',init);await renderer.xr.setSession(s);renderer.xr.setFoveation(.6);
+    guard=null;game.bref=null;try{game.bref=await s.requestReferenceSpace('bounded-floor')}catch(e){}
     game.xr=true;game.on=true;game.found=0;xrT=0;asked=false;known.clear();real.clear();gifts.clear();solids=[];floors=[];W.ready=false;W.job=null;W.dirty=false;W.spots=[];
     mock.visible=false;scene.background=null;renderer.shadowMap.enabled=false;sun.castShadow=false;game.state='wait';elf.visible=perch.visible=shadowBlob.visible=bubble.visible=false;bubLeft=0;$('menu').hidden=true;hud();
     renderer.xr.getReferenceSpace()?.addEventListener?.('reset',()=>{for(const e of known.values())e.set=0;W.dirty=true;scanAt=xrT+.5});
