@@ -37,11 +37,12 @@ input{width:22px;height:22px;flex:none;accent-color:var(--teal)}
 <div id="menu">
   <h1>Cheeky Elf</h1>
   <p>He's hiding somewhere in the room. Find him, poke him in the tummy, and he'll giggle and scamper off to hide again.</p>
+  <p>Can't find him? Listen for his bell. In the headset, pull a trigger or pinch your finger and thumb together and he'll call out to you.</p>
   <div><button id="go">Play on this screen</button><button id="xr" class="b" hidden>Enter mixed reality</button></div>
   <label id="deepL" hidden><input type="checkbox" id="deep"> Live depth: also hides him behind things your room scan missed (experimental)</label>
   <p id="note">Loading the elf…</p>
 </div>
-<div id="hud" hidden><span><b id="count">0 found</b><br><span id="clock"></span></span><button id="quit" class="b">Stop</button></div>
+<div id="hud" hidden><span><b id="count">0 found</b><br><span id="clock"></span></span><button id="call" class="b">Call him</button> <button id="quit" class="b">Stop</button></div>
 <div id="tip" hidden></div>
 
 <script type="module">
@@ -207,7 +208,7 @@ function voice(d,notes){
 const bells=(d,list)=>{for(const[t0,f,v,dec=.35]of list)for(const[m,a]of[[1,1],[2.76,.5],[5.4,.22]])for(let i=Math.floor(t0*SR);i<d.length;i++){const t=i/SR-t0;d[i]+=Math.sin(6.283*f*m*t)*Math.exp(-t/dec*m**.6)*a*v}};
 function initAudio(){
   if(ac){ac.resume();return}
-  ac=new(window.AudioContext||window.webkitAudioContext)(); pan=ac.createPanner();Object.assign(pan,{panningModel:'HRTF',distanceModel:'inverse',refDistance:1,rolloffFactor:.9});
+  ac=new(window.AudioContext||window.webkitAudioContext)(); pan=ac.createPanner();Object.assign(pan,{panningModel:'HRTF',distanceModel:'inverse',refDistance:1.2,rolloffFactor:.45});
   const out=ac.createDynamicsCompressor();pan.connect(out);out.connect(ac.destination);
   const gig=(n,base,vow)=>synth(n*.135+.5,d=>{const N=[];let t=.02;for(let i=0;i<n;i++){const f=base*(1.12-i/n*.28)*(i%2?.95:1.05);N.push([t,.12,f*1.12,f*.88,vow,1-i/n*.4]);t+=.12+i*.004}N.push([t+.05,.22,base*.8,base*1.25,vow,.35,.6]);voice(d,N)});
   SND={gig:[gig(8,590,'e'),gig(10,640,'e'),gig(7,540,'a'),gig(9,680,'e')],
@@ -364,7 +365,7 @@ function route(){ // from where he lands, find a floor path to somewhere out of 
   // straighten the zigzags a little
   for(let k=0;k<2;k++)for(let i=1;i<pts.length-1;i++)pts[i].lerp(pts[i-1].clone().add(pts[i+1]).multiplyScalar(.5),.6);
   return pts}
-function settle(){const s=game.spot=chooseSpot();elf.position.copy(s.p);elf.position.y+=.002;elf.rotation.y=yawTo(s.p,s.stand);elf.visible=shadowBlob.visible=true;game.hide=0;game.hint=3;
+function settle(){const s=game.spot=chooseSpot();elf.position.copy(s.p);elf.position.y+=.002;elf.rotation.y=yawTo(s.p,s.stand);elf.visible=shadowBlob.visible=true;game.hide=0;game.hint=1.5;game.hn=0;
   game.base=s.low?pick(['stand','crouch']):'sit';setPose(game.base);Object.assign(pose,want);go('hide')}
 
 const DUR={giggle:1.9};
@@ -395,13 +396,17 @@ function think(dt,t){
     if(s==='hide'){const k=game.hide%7,peek=k>3.5?Math.sin((k-3.5)/3.5*Math.PI)*Math.sin(game.hide*.9+1):0;gazeOn=k>3;
       setPose(game.base,k<2.6&&game.hide>2?POSES.hush:{},{rz:peek*.38,hz:peek*.2,...(game.base==='sit'?{hipL:-1.5+Math.sin(t*3)*.16,hipR:-1.5-Math.sin(t*3)*.16}:{})});poseRate=7;
       game.seen=seen?(game.seen||0)+dt:0;if(game.seen>.25){go('spotted');play('eek',.8);say(pick(['Eek!','Uh-oh!','Oh no!','You found me!']),1.4)}
-      game.hint-=dt;if(game.hint<0){const e=game.hide;play(e>40&&Math.random()<.5?'yoo':e>20&&Math.random()<.4?'psst':e>30&&Math.random()<.3?'gig':'jing',e>40?1:.75);game.hint=e<35?rnd(7,11):rnd(3.5,6)}}
+      game.hint-=dt;if(game.hint<0){const e=game.hide;game.hn=(game.hn||0)+1;play('jing',1.2);if(game.hn%2===0||e>30)setTimeout(()=>play(pick(['yoo','psst','gig','yoo']),1.25),450);game.hint=e<30?rnd(3,5):rnd(2,3.2)}}
     else{const q=T<.8;setPose(game.base==='sit'?'sit':'stand',q?POSES.eek:{rz:Math.sin(T*9)*.06,aL:-.2,aR:-.2,oL:.75,oR:.75,eL:-.5,eR:-.5,mouth:.35,lid:0,brow:.6});poseRate=q?22:9;turn(yawTo(elf.position,head.p),dt,5);
       if(d>2.6||T>14){go('hide')}if(T>3.5&&!game.mark){game.mark=1;say('Go on then…\npoke my tummy!',3)}}
     const lost=clamp((game.hide-75)/6,0,1);beacon.material.opacity=lost*(.28+Math.sin(t*3)*.1)*(d>1?1:0)}
   if(!['hide','spotted'].includes(s))beacon.material.opacity=0;beacon.visible=beacon.material.opacity>.01;beacon.position.copy(elf.position).y+=1.75;
 }
 const turn=(y,dt,r)=>{let d=(y-elf.rotation.y)%(Math.PI*2);if(d>Math.PI)d-=Math.PI*2;if(d<-Math.PI)d+=Math.PI*2;elf.rotation.y+=d*(1-Math.exp(-r*dt))};
+let callT=0;
+function callOut(){ // "where are you?": he answers straight away with his voice and his bell
+  if(!game.on||!['hide','spotted'].includes(game.state)||game.t-callT<1.2)return;callT=game.t;
+  play('yoo',1.4);setTimeout(()=>play('jing',1.3),380);setTimeout(()=>play('gig',.9,1.15),900);game.hint=rnd(3,4.5)}
 function vanish(quiet){if(!quiet){sparkle(tmp.copy(elf.position).setY(elf.position.y+.15),45,1);play('poof',.6)}perch.visible=false;elf.visible=shadowBlob.visible=false;bubLeft=Math.min(bubLeft,.1);game.wait=rnd(1,1.8);go('gone')}
 function hud(){$('count').textContent=game.found+' found'}
 
@@ -462,6 +467,7 @@ async function enterXR(){
     game.xr=true;game.on=true;game.found=0;xrT=0;asked=false;known.clear();real.clear();gifts.clear();solids=[];floors=[];W.ready=false;W.job=null;W.dirty=false;W.spots=[];
     mock.visible=false;scene.background=null;renderer.shadowMap.enabled=false;sun.castShadow=false;game.state='wait';elf.visible=perch.visible=shadowBlob.visible=bubble.visible=false;bubLeft=0;$('menu').hidden=true;hud();
     renderer.xr.getReferenceSpace()?.addEventListener?.('reset',()=>{for(const e of known.values())e.set=0;W.dirty=true;scanAt=xrT+.5});
+    s.addEventListener('select',callOut); // pull the trigger or pinch your fingers: he calls back
     s.addEventListener('end',()=>{game.xr=false;toMenu()})
   }catch(e){console.error(e);$('note').textContent='The headset would not start mixed reality from this page ('+(e.name||e)+'). Open the game from its own web address instead of inside another page, then try again.'}}
 
@@ -470,7 +476,7 @@ let yaw=0,pitch=-.08,walk=null;const keys={};
 function useMock(){solids=mock.solids;floors=[];floorY=0;bounds={x0:-2.95,x1:2.95,z0:-2.45,z1:2.45};mock.visible=true;gifts.clear();scene.background=new THREE.Color(0x2b1230);startScan();while(W.job)runScan(50)}
 function toMenu(){game.on=false;tips.forEach(k=>{k.dot.visible=false;k.on=false});handM.count=0;renderer.shadowMap.enabled=true;sun.castShadow=true;useMock();$('menu').hidden=false;$('hud').hidden=$('tip').hidden=true;bubLeft=0;
   head.p.set(0,1.32,1.2);yaw=0;pitch=-.06;elf.visible=shadowBlob.visible=perch.visible=true;perch.scale.setScalar(1);elf.position.set(0,1.2,.35);elf.rotation.y=0;perch.position.copy(elf.position);perch.rotation.y=0;go('menu');resize();$('note').textContent=noteText}
-function playScreen(){initAudio();game.on=true;game.found=0;$('menu').hidden=true;$('hud').hidden=false;$('tip').hidden=false;$('tip').style.opacity=1;$('tip').textContent='Drag to look around. Tap the floor to walk. Listen for his bell!';hud();head.p.set(0,1.45,1.3);resize();head.d.set(0,0,-1);intro()}
+function playScreen(){initAudio();game.on=true;game.found=0;$('menu').hidden=true;$('hud').hidden=false;$('tip').hidden=false;$('tip').style.opacity=1;$('tip').textContent='Drag to look around. Tap the floor to walk. Listen for his bell, or press Call him!';hud();head.p.set(0,1.45,1.3);resize();head.d.set(0,0,-1);intro()}
 let noteText='';
 function resize(){if(renderer.xr.isPresenting)return;const w=innerWidth,h=innerHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.fov=w<h?70:58;if(game.on)camera.clearViewOffset();else{const z=w<800;camera.setViewOffset(w,h,z?0:-w*.21,z?h*.17:-h*.0,w,h)}camera.updateProjectionMatrix()}
 addEventListener('resize',resize);
@@ -512,7 +518,7 @@ function frame(now,fr){
   placeAudio();renderer.render(scene,camera)}
 
 buildMock();mock.solids=solids;
-$('go').onclick=playScreen;$('xr').onclick=enterXR;$('quit').onclick=toMenu;
+$('go').onclick=playScreen;$('xr').onclick=enterXR;$('quit').onclick=toMenu;$('call').onclick=callOut;
 const arOK=await(navigator.xr?.isSessionSupported?.('immersive-ar').catch(()=>false)??false);
 noteText=arOK?'For the best hiding places, run Space Setup on your headset first so he knows where your furniture is.':'On a Meta Quest 3, open this page in the headset browser to play in your own room.';
 if(arOK){$('xr').hidden=$('deepL').hidden=false;$('go').classList.add('b');$('xr').classList.remove('b');$('xr').after($('go'))}
