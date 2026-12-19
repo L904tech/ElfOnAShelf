@@ -453,13 +453,29 @@ const HJ=['wrist','thumb-metacarpal','thumb-phalanx-proximal','thumb-phalanx-dis
 const handM=new THREE.InstancedMesh(new THREE.SphereGeometry(1,8,6),ghost,200);handM.renderOrder=-10;handM.frustumCulled=false;handM.count=0;scene.add(handM);const M4=new THREE.Matrix4();
 const known=new Map();let scanAt=0,xrT=0,asked=false;
 function ghostMesh(geo,label){geo.computeVertexNormals();const m=new THREE.Mesh(geo,ghost);m.renderOrder=-10;m.matrixAutoUpdate=false;m.userData.label=label||'';geo.computeBoundsTree();real.add(m);return m}
+const diag={t:0,feat:null,err:'',pts:-1,size:'',pose:-1};
+const diagCv=document.createElement('canvas');diagCv.width=640;diagCv.height=300;const diagTex=new THREE.CanvasTexture(diagCv);
+const diagPanel=new THREE.Mesh(new THREE.PlaneGeometry(.48,.225),new THREE.MeshBasicMaterial({map:diagTex,transparent:true,depthTest:false}));diagPanel.position.set(0,-.3,-.7);diagPanel.rotation.x=-.35;diagPanel.renderOrder=999;diagPanel.visible=false;camera.add(diagPanel);
+const diagLine=new THREE.LineLoop(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x33ff66,depthTest:false,transparent:true}));diagLine.renderOrder=998;diagLine.visible=false;scene.add(diagLine);
+function diagShow(){const g=diagCv.getContext('2d');g.clearRect(0,0,640,300);g.fillStyle='rgba(10,20,30,.82)';g.beginPath();g.roundRect(0,0,640,300,26);g.fill();
+  g.fillStyle='#fff';g.font='bold 34px sans-serif';g.fillText('Boundary check',28,52);g.font='26px sans-serif';
+  const f=diag.feat,ok=f?f.includes('bounded-floor'):null;
+  const L=['bounded-floor granted: '+(ok===null?'(browser does not say)':ok?'yes':'NO'),
+    diag.err?'request failed: '+diag.err:'boundary points: '+(diag.pts<0?'none (not given)':diag.pts),
+    diag.size?'size: '+diag.size+'  (green line on floor)':diag.pts===0?'browser sent an empty boundary':'',
+    diag.pose===0?'could not place the boundary':''];
+  L.filter(Boolean).forEach((t,i)=>{g.fillStyle=i===0&&ok===false||/fail|empty|NO|could not/.test(t)?'#ffb0a0':'#d8f5e0';g.fillText(t,28,100+i*44)});
+  diagTex.needsUpdate=true;diagPanel.visible=game.xr&&diag.t<15}
 function readGuard(frame,ref){ // Guardian boundary, in the game's floor space
-  const b=game.bref;if(!b||!b.boundsGeometry||b.boundsGeometry.length<3)return;const ps=frame.getPose(b,ref);if(!ps)return;M4.fromArray(ps.transform.matrix);
+  const b=game.bref;const n=b&&b.boundsGeometry?b.boundsGeometry.length:-1;if(n!==diag.pts){diag.pts=n;diagShow()}
+  if(!b||!b.boundsGeometry||b.boundsGeometry.length<3)return;const ps=frame.getPose(b,ref);if(!ps){if(diag.pose!==0){diag.pose=0;diagShow()}return}diag.pose=1;M4.fromArray(ps.transform.matrix);
   const P=[...b.boundsGeometry].map(q=>V(q.x,0,q.z).applyMatrix4(M4)),c=P.reduce((a,p)=>a.add(p),V()).divideScalar(P.length);
+  {const xs=P.map(p=>p.x),zs=P.map(p=>p.z),sz=(Math.max(...xs)-Math.min(...xs)).toFixed(1)+' x '+(Math.max(...zs)-Math.min(...zs)).toFixed(1)+' m';if(sz!==diag.size){diag.size=sz;diagShow();
+    diagLine.geometry.dispose();diagLine.geometry=new THREE.BufferGeometry().setFromPoints(P.map(p=>p.clone().setY(floorY+.015)));diagLine.visible=true}}
   const g=P.map(p=>{const d=p.clone().sub(c),l=Math.hypot(d.x,d.z);return l>.5?p.clone().sub(d.setY(0).multiplyScalar(Math.min(.3,l*.3)/l)):p.clone()});
   const moved=!guard||guard.length!==g.length||g.some((p,i)=>p.distanceTo(guard[i])>.15);if(!moved)return;if(!guard)console.log('guardian boundary',g.length);guard=g;useRoom();
   if(['hide','spotted'].includes(game.state)&&!inside(elf.position.x,elf.position.z))vanish(true)} // he was outside it: hide again inside
-function readRoom(frame,ref){readGuard(frame,ref);
+function readRoom(frame,ref){readGuard(frame,ref);diag.t=xrT;if(diagPanel.visible&&xrT>15)diagPanel.visible=false;if(diagLine.visible&&xrT>30)diagLine.visible=false;
   let changed=false;const live=new Set();
   const sync=(set,make,space)=>{if(!set)return;set.forEach(o=>{live.add(o);let e=known.get(o);if(!e||e.at!==o.lastChangedTime){if(e){real.remove(e.m);e.m.geometry.dispose()}const m=make(o);if(!m)return;e={m,at:o.lastChangedTime};known.set(o,e);changed=true}
     const ps=frame.getPose(o[space],ref);if(ps){M4.fromArray(ps.transform.matrix);for(let i=0;i<16;i++)if(Math.abs(M4.elements[i]-e.m.matrix.elements[i])>.02){changed=true;break}if(changed||!e.set){e.m.matrix.copy(M4);e.m.updateMatrixWorld(true);e.set=1}}})};
@@ -523,7 +539,8 @@ async function enterXR(){
   if(false&&$('deep').checked){ // live depth off: it hid the elf and his light on the Quest
     init.optionalFeatures.push('depth-sensing');init.depthSensing={usagePreference:['gpu-optimized'],dataFormatPreference:[]}}
   try{const s=await navigator.xr.requestSession('immersive-ar',init);await renderer.xr.setSession(s);renderer.xr.setFoveation(.6);
-    guard=null;home=null;game.bref=null;try{game.bref=await s.requestReferenceSpace('bounded-floor')}catch(e){}
+    guard=null;home=null;game.bref=null;diag.t=0;diag.feat=s.enabledFeatures?[...s.enabledFeatures]:null;diag.err='';diag.pts=-2;diag.size='';diag.pose=-1;
+    try{game.bref=await s.requestReferenceSpace('bounded-floor')}catch(e){diag.err=(e&&(e.name||e.message))||String(e)}diagShow();
     game.xr=true;game.on=true;game.found=0;xrT=0;asked=false;known.clear();real.clear();gifts.clear();solids=[];floors=[];W.ready=false;W.job=null;W.dirty=false;W.spots=[];
     mock.visible=false;scene.background=null;renderer.shadowMap.enabled=false;sun.castShadow=false;game.state='wait';elf.visible=perch.visible=shadowBlob.visible=bubble.visible=false;bubLeft=0;$('menu').hidden=true;hud();
     renderer.xr.getReferenceSpace()?.addEventListener?.('reset',()=>{for(const e of known.values())e.set=0;W.dirty=true;scanAt=xrT+.5});
@@ -584,7 +601,7 @@ const arOK=await(navigator.xr?.isSessionSupported?.('immersive-ar').catch(()=>fa
 noteText=arOK?'For the best hiding places, run Space Setup on your headset first so he knows where your furniture is.':'On a Meta Quest 3, open this page in the headset browser to play in your own room.';
 if(arOK){$('xr').hidden=false;$('go').classList.add('b');$('xr').classList.remove('b');$('xr').after($('go'))}
 toMenu();renderer.setAnimationLoop(frame);
-window.elfGame={inside,walled,get room(){return{home:home&&[+home.x.toFixed(2),+home.z.toFixed(2)],reach:reach(),floorFrom:game.floorFrom,barriers:barriers.length,floors:floors.length,hull:hull&&hull.length,guard:guard&&guard.length,bounds,floorY,solids:solids.length,spots:W.spots.length,ready:W.ready,job:!!W.job,n:W.n,g:W.g&&[W.g.nx,W.g.nz,W.g.man.reduce((a,b)=>a+b,0),W.g.elf.reduce((a,b)=>a+b,0)],men:W.men&&W.men.length}},J,pose,game,W,elf,head,tummy,tips,feel,poke,get solids(){return solids},look(y,p){yaw=y;pitch=p},setPose,say};
+window.elfGame={inside,walled,get room(){return{diag:{...diag},home:home&&[+home.x.toFixed(2),+home.z.toFixed(2)],reach:reach(),floorFrom:game.floorFrom,barriers:barriers.length,floors:floors.length,hull:hull&&hull.length,guard:guard&&guard.length,bounds,floorY,solids:solids.length,spots:W.spots.length,ready:W.ready,job:!!W.job,n:W.n,g:W.g&&[W.g.nx,W.g.nz,W.g.man.reduce((a,b)=>a+b,0),W.g.elf.reduce((a,b)=>a+b,0)],men:W.men&&W.men.length}},J,pose,game,W,elf,head,tummy,tips,feel,poke,get solids(){return solids},look(y,p){yaw=y;pitch=p},setPose,say};
 </script>
 </body>
 </html>
