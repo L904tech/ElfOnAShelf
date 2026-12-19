@@ -272,9 +272,19 @@ function* scanRoom(){
     if(G.elf[c])found.push(floorY);
     for(const y of found){const s=testSpot(V(q.x,y,q.z),G,men);if(s&&(!s.low||s.hid>.2||plain++<15))spots.push(s);yield}
   }
-  W.g=G;W.men=men;W.spots=spots;W.ready=spots.length>0;W.n++;
+  if(spots.length<8){ // not many good places: add easy ones on the floor you can walk to
+    const pool=(men.length?men:[...Array(N).keys()].filter(c=>G.elf[c])).sort(()=>rnd(-1,1));
+    for(const c of pool){if(spots.length>=14)break;const p=cellPos(c,G),d=Math.hypot(p.x-head.p.x,p.z-head.p.z);if(d<.9||d>3.5||!inside(p.x,p.z))continue;
+      if(walled(V(head.p.x,floorY+.5,head.p.z),p.clone().setY(floorY+.5)))continue;
+      const st=p.clone().lerp(V(head.p.x,floorY,head.p.z),.4/d);spots.push({p,stand:st,low:true,hid:0,easy:1})}}
+  if(!spots.length)spots.push(easySpot());
+  W.g=G;W.men=men;W.spots=spots;W.ready=true;W.n++;
   if(['hide','spotted'].includes(game.state)&&(!inside(elf.position.x,elf.position.z)||walled(V(head.p.x,elf.position.y+.15,head.p.z),elf.position.clone().setY(elf.position.y+.15))&&!men.some(c=>{const q=cellPos(c,G);return Math.hypot(q.x-elf.position.x,q.z-elf.position.z)<.7})))vanish(true);
 }
+function easySpot(){ // last resort: on the floor a step or two in front of you
+  const d=head.d||V(0,0,-1);let a=Math.atan2(d.z,d.x);for(let i=0;i<8;i++){const b=a+(i%2?1:-1)*Math.ceil(i/2)*.6,p=V(head.p.x+Math.cos(b)*1.3,floorY,head.p.z+Math.sin(b)*1.3);
+    if((!barriers.length||!walled(V(head.p.x,floorY+.5,head.p.z),p.clone().setY(floorY+.5)))&&(i===7||inside(p.x,p.z)))return{p,stand:p.clone().lerp(V(head.p.x,floorY,head.p.z),.3),low:true,hid:0,easy:1}}
+  return{p:V(head.p.x+Math.cos(a),floorY,head.p.z+Math.sin(a)),stand:V(head.p.x,floorY,head.p.z),low:true,hid:0,easy:1}}
 function testSpot(p,G,men){
   const o=V(),low=p.y<floorY+.05; if(cast(o.copy(p).setY(p.y+.03),UP,.33))return null;
   for(let i=0;i<6;i++){const a=i*Math.PI/3,d=V(Math.cos(a),0,Math.sin(a)); if(cast(o.copy(p).setY(p.y+.12),d,.105)||cast(o.copy(p).setY(p.y+.22),d,.09))return null;
@@ -369,11 +379,11 @@ function wrongPoke(){if(game.t<.2||game.nope>0)return;game.nope=1.4;play('nuh',.
 
 function chooseSpot(){ // well hidden, out of sight now, and not where he just was
   let best=null,bs=-9;const up=rnd()<.5?1.3:.2;for(const s of W.spots){const d=s.p.distanceTo(head.p);if(d<.7||s.p.distanceTo(elf.position)<.8)continue;
-    const hard=Math.min(1,game.found/6),eyeTo=V(s.p.x,s.p.y+.22,s.p.z),ang=eyeTo.clone().sub(head.p).normalize().dot(head.d);
-    const v=s.hid*(1+hard)+(sees(head.p,eyeTo)?0:.8)+(ang<.4?.35:0)+(s.low?0:up)+(s===game.spot||s.used===game.found-1?-2:0)+rnd(.9);if(v>bs){bs=v;best=s}}
+    const hard=Math.min(.4,game.found/15),eyeTo=V(s.p.x,s.p.y+.22,s.p.z),ang=eyeTo.clone().sub(head.p).normalize().dot(head.d);
+    const v=s.hid*(1+hard)+(sees(head.p,eyeTo)?0:.5)-Math.max(0,d-3)*.4+(ang<.4?.35:0)+(s.low?0:up)+(s===game.spot||s.used===game.found-1?-2:0)+rnd(.9);if(v>bs){bs=v;best=s}}
   best=best||pick(W.spots);best.used=game.found;return best}
 function route(){ // from where he lands, find a floor path to somewhere out of sight
-  const G=W.g;let a=-1,ad=9;for(let c=0;c<G.elf.length;c++)if(G.elf[c]){const q=cellPos(c),d=Math.hypot(q.x-elf.position.x,q.z-elf.position.z)+Math.max(0,.5-Math.hypot(q.x-head.p.x,q.z-head.p.z));if(d<ad){ad=d;a=c}}
+  const G=W.g;if(!G)return null;let a=-1,ad=9;for(let c=0;c<G.elf.length;c++)if(G.elf[c]){const q=cellPos(c),d=Math.hypot(q.x-elf.position.x,q.z-elf.position.z)+Math.max(0,.5-Math.hypot(q.x-head.p.x,q.z-head.p.z));if(d<ad){ad=d;a=c}}
   if(a<0||ad>1.1)return null;
   const dist=new Float32Array(G.elf.length).fill(1e9),prev=new Int32Array(G.elf.length).fill(-1),q=[a];dist[a]=0;
   for(let i=0;i<q.length;i++){const c=q[i],x=c%G.nx,z=Math.floor(c/G.nx);for(const[dx,dz]of[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){const X=x+dx,Z=z+dz;if(X<0||Z<0||X>=G.nx||Z>=G.nz)continue;const n=Z*G.nx+X;if(!G.elf[n]||dist[n]<1e9||(dx&&dz&&(!G.elf[z*G.nx+X]||!G.elf[Z*G.nx+x])))continue;dist[n]=dist[c]+(dx&&dz?1.41:1)*CELL;prev[n]=c;q.push(n)}}
@@ -393,7 +403,8 @@ function think(dt,t){
     if(!game.mark){game.mark=1;say('Hello!',1.8);play('yoo')}if(game.mark===1&&T>2.2){game.mark=2;play('jing',.5);say(game.xr?'Poke my tummy\nwith your finger!':'Tap my tummy!',999)}if(pulse<dt&&T>3)tumV=3}
   else if(s==='giggle'){const sit=game.was==='intro'||game.base==='sit';setPose(sit?'sit':'stand',POSES.giggle,{rz:Math.sin(T*27)*.1,ry:Math.sin(T*19)*.14,hz:Math.sin(T*23)*.12,y:(sit?-6.3:-.6)+Math.abs(Math.sin(T*17))*.5,...(sit?{hipL:-1.5+Math.sin(T*25)*.35,hipR:-1.5-Math.sin(T*25)*.35}:{})});poseRate=26;
     if(T>DUR.giggle&&W.ready){poseRate=14;game.path=route();if(!game.path)return vanish();game.from=elf.position.clone();play('wee',.7,rnd(1.05,1.2));go('jump')}
-    else if(T>3.4&&!W.ready&&!game.mark){game.mark=1;say('Looking for a\nhiding place…',3)}}
+    else if(T>3.4&&!W.ready&&!game.mark){game.mark=1;say('Looking for a\nhiding place…',3)}
+    else if(T>6&&!W.ready){W.spots=W.spots.length?W.spots:[easySpot()];W.ready=true;vanish()}}
   else if(s==='jump'){const b=game.path[0],h=game.from.y-b.y,D=.42+Math.max(0,h)*.16,k=Math.min(1,T/D);gazeOn=false;
     elf.position.lerpVectors(game.from,b,k);elf.position.y=game.from.y+(b.y-game.from.y)*k*k+Math.sin(k*Math.PI)*.16;turn(yawTo(game.from,game.path[Math.min(2,game.path.length-1)]),dt,14);
     setPose({hipL:-.9,hipR:.5,kneeL:1,kneeR:1,oL:2,oR:2,mouth:1,lid:0});if(game.was==='intro')perch.scale.setScalar(Math.max(.001,1-k));
@@ -407,7 +418,7 @@ function think(dt,t){
     if(!sees(head.p,tmp2.copy(elf.position).setY(elf.position.y+.2)))game.run+=dt;else game.run=0;
     if(game.run>.45&&T>.9){game.run=0;return vanish(true)}
     if(game.leg>=P.length)return vanish()}
-  else if(s==='gone'){elf.visible=shadowBlob.visible=false;if(T>game.wait&&W.ready)settle()}
+  else if(s==='gone'){elf.visible=shadowBlob.visible=false;if(T>game.wait&&(W.ready||T>game.wait+3)){if(!W.spots.length)W.spots=[easySpot()];settle()}}
   else if(s==='hide'||s==='spotted'){
     game.hide+=dt;const d=tmp.copy(elf.position).setY(elf.position.y+.2).sub(head.p).length(),look=tmp.normalize().dot(head.d)>.93,seen=d<1.7&&look&&sees(head.p,tmp2.copy(elf.position).setY(elf.position.y+.2));
     if(s==='hide'){const k=game.hide%7,peek=k>3.5?Math.sin((k-3.5)/3.5*Math.PI)*Math.sin(game.hide*.9+1):0;gazeOn=k>3;
@@ -442,7 +453,7 @@ function readGuard(frame,ref){ // Guardian boundary, in the game's floor space
   const b=game.bref;if(!b||!b.boundsGeometry||b.boundsGeometry.length<3)return;const ps=frame.getPose(b,ref);if(!ps)return;M4.fromArray(ps.transform.matrix);
   const P=[...b.boundsGeometry].map(q=>V(q.x,0,q.z).applyMatrix4(M4)),c=P.reduce((a,p)=>a.add(p),V()).divideScalar(P.length);
   const g=P.map(p=>{const d=p.clone().sub(c),l=Math.hypot(d.x,d.z);return l>.5?p.clone().sub(d.setY(0).multiplyScalar(Math.min(.3,l*.3)/l)):p.clone()});
-  const moved=!guard||guard.length!==g.length||g.some((p,i)=>p.distanceTo(guard[i])>.05);if(!moved)return;guard=g;useRoom();
+  const moved=!guard||guard.length!==g.length||g.some((p,i)=>p.distanceTo(guard[i])>.15);if(!moved)return;guard=g;useRoom();
   if(['hide','spotted'].includes(game.state)&&!inside(elf.position.x,elf.position.z))vanish(true)} // he was outside it: hide again inside
 function readRoom(frame,ref){readGuard(frame,ref);
   let changed=false;const live=new Set();
@@ -475,7 +486,7 @@ function useRoom(){
   if(b.x1-b.x0<.5||b.z1-b.z0<.5)b={x0:p.x-2,x1:p.x+2,z0:p.z-2,z1:p.z+2},floors=[];
   if(guard){b={x0:Math.max(b.x0,Math.min(...guard.map(q=>q.x))),x1:Math.min(b.x1,Math.max(...guard.map(q=>q.x))),z0:Math.max(b.z0,Math.min(...guard.map(q=>q.z))),z1:Math.min(b.z1,Math.max(...guard.map(q=>q.z)))};
     if(b.x1-b.x0<.5||b.z1-b.z0<.5){const A=guard;b={x0:Math.min(...A.map(q=>q.x)),x1:Math.max(...A.map(q=>q.x)),z0:Math.min(...A.map(q=>q.z)),z1:Math.max(...A.map(q=>q.z))}}}
-  bounds=b;for(const g of gifts.children)solids.push(g.children[0]);W.job=null;W.dirty=true;scanAt=xrT+.6}
+  bounds=b;for(const g of gifts.children)solids.push(g.children[0]);W.dirty=true;scanAt=xrT+(W.ready?1.5:.6)}
 function readHands(frame,ref,session){
   let n=0;for(const k of tips){k.seen=false}
   for(const src of session.inputSources){const k=tips[src.handedness==='left'?0:1];let p=null;
